@@ -1,0 +1,55 @@
+#include "main.h"
+#include <stdio.h>
+#include <string.h>
+
+extern I2C_HandleTypeDef hi2c1;
+extern UART_HandleTypeDef huart3;
+
+#define ADXL_ADDR_7BIT  0x1D
+#define ADXL_ADDR       (ADXL_ADDR_7BIT << 1)
+#define REG_POWER_CTL   0x2D
+#define REG_XDATA3      0x08
+#define RANGE_G 2.0f
+#define COUNTS_FULL_SCALE 524288.0f
+
+int _write(int file, char *ptr, int len) {
+  HAL_UART_Transmit(&huart3, (uint8_t*)ptr, len, HAL_MAX_DELAY);
+  return len;
+}
+
+void ADXL_Init(void) {
+  uint8_t val = 0x00;
+  HAL_I2C_Mem_Write(&hi2c1, ADXL_ADDR, REG_POWER_CTL, 1, &val, 1, 100);
+}
+
+void ADXL_ReadXYZ(float *xg, float *yg, float *zg) {
+  uint8_t buf[9];
+  HAL_I2C_Mem_Read(&hi2c1, ADXL_ADDR, REG_XDATA3, 1, buf, 9, 100);
+  int32_t x = ((buf[0]<<12)|(buf[1]<<4)|(buf[2]>>4));
+  int32_t y = ((buf[3]<<12)|(buf[4]<<4)|(buf[5]>>4));
+  int32_t z = ((buf[6]<<12)|(buf[7]<<4)|(buf[8]>>4));
+  if (x & 0x80000) x |= 0xFFF00000;
+  if (y & 0x80000) y |= 0xFFF00000;
+  if (z & 0x80000) z |= 0xFFF00000;
+  *xg = x * RANGE_G / COUNTS_FULL_SCALE;
+  *yg = y * RANGE_G / COUNTS_FULL_SCALE;
+  *zg = z * RANGE_G / COUNTS_FULL_SCALE;
+}
+
+int main(void) {
+  HAL_Init();
+  SystemClock_Config();
+  MX_GPIO_Init();
+  MX_I2C1_Init();
+  MX_USART3_UART_Init();
+
+  ADXL_Init();
+  printf("ADXL355 Ready!\r\n");
+
+  while (1) {
+    float x,y,z;
+    ADXL_ReadXYZ(&x,&y,&z);
+    printf("X=%.2f, Y=%.2f, Z=%.2f\r\n", x, y, z);
+    HAL_Delay(200);
+  }
+}
